@@ -1,0 +1,27 @@
+{
+  "scripts": {
+    "start": "node ./dist/index.js",
+    "start:server": "node ./dist/server.js",
+    "build": "tsc",
+    "test": "npm run build && node --test dist/tests/unit/*.test.js dist/tests/contract/*.test.js",
+    "db:schema": "bash ./db/scripts/deploy-schema.sh",
+    "db:migrate": "bash ./db/scripts/migrate.sh",
+    "db:deploy": "bash ./db/scripts/deploy-all.sh",
+    "env:sync": "node ./scripts/env-sync.js",
+    "env:check": "node ./scripts/env-sync.js --check",
+    "start:market-worker": "node ./dist/worker.market.js"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "axios": "^1.13.6",
+    "dotenv": "^17.3.1",
+    "fastify": "^5.8.2",
+    "openai": "^6.32.0",
+    "openclaw": "^0.0.1",
+    "pg": "^8.20.0"
+  }
+}

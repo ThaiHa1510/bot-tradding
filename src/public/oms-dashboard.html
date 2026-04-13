@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OMS Dashboard</title>
+    <style>
+      :root {
+        --bg: #0e1116;
+        --panel: #171c24;
+        --muted: #8f9bad;
+        --text: #e8edf5;
+        --ok: #14b86a;
+        --warn: #efb10a;
+        --bad: #df4e5a;
+        --line: #283243;
+      }
+      body {
+        margin: 0;
+        font-family: Menlo, Monaco, Consolas, "Courier New", monospace;
+        background: radial-gradient(circle at 20% 0%, #182335 0%, #0e1116 45%);
+        color: var(--text);
+      }
+      .wrap {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 20px;
+      }
+      h1 {
+        margin: 0 0 14px;
+        font-size: 24px;
+      }
+      .toolbar {
+        margin-top: 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      select,
+      button,
+      input {
+        background: #101621;
+        color: #d8e2f2;
+        border: 1px solid #33425c;
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+      button {
+        cursor: pointer;
+      }
+      .msg { color: var(--muted); font-size: 12px; }
+      .nav-link {
+        color: #9fd5ff;
+        text-decoration: none;
+        border: 1px solid #33425c;
+        border-radius: 6px;
+        padding: 6px 10px;
+        font-size: 12px;
+      }
+      .grid {
+        margin-top: 10px;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(160px, 1fr));
+        gap: 10px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      .k {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .v {
+        font-size: 20px;
+        font-weight: 700;
+        margin-top: 4px;
+      }
+      .panel {
+        margin-top: 14px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        border-bottom: 1px solid var(--line);
+        padding: 10px;
+        font-size: 12px;
+        text-align: left;
+      }
+      th {
+        color: #a7b3c4;
+        background: #121821;
+        position: sticky;
+        top: 0;
+      }
+      .status {
+        display: inline-block;
+        border-radius: 6px;
+        padding: 3px 6px;
+        font-size: 11px;
+        border: 1px solid;
+      }
+      .PENDING, .APPROVED, .SENT, .FILLED { color: var(--warn); border-color: #7f5e00; }
+      .CLOSED { color: var(--ok); border-color: #0c6e43; }
+      .REJECTED, .CANCELLED { color: var(--bad); border-color: #7b2230; }
+      .action-btn {
+        background: #1f2a3c;
+        color: #d8e2f2;
+        border: 1px solid #33425c;
+        border-radius: 6px;
+        padding: 4px 8px;
+        cursor: pointer;
+        font-size: 11px;
+        margin-right: 4px;
+        margin-bottom: 4px;
+      }
+      .sl-input {
+        width: 90px;
+        padding: 4px 6px;
+        font-size: 11px;
+      }
+      .section-title {
+        margin: 0;
+        font-size: 14px;
+      }
+      .split-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .mono {
+        font-family: Menlo, Monaco, Consolas, "Courier New", monospace;
+      }
+      @media (max-width: 860px) {
+        .grid { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+        .split-grid { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>OMS Dashboard</h1>
+      <div class="toolbar">
+        <div class="controls">
+          <label for="rangeSel">Range</label>
+          <select id="rangeSel">
+            <option value="day">Day</option>
+            <option value="week">Week</option>
+            <option value="month">Month</option>
+          </select>
+
+          <label for="statusSel">Status</label>
+          <select id="statusSel">
+            <option value="ALL">ALL</option>
+            <option value="PENDING">PENDING</option>
+            <option value="APPROVED">APPROVED</option>
+            <option value="SENT">SENT</option>
+            <option value="FILLED">FILLED</option>
+            <option value="CLOSED">CLOSED</option>
+            <option value="REJECTED">REJECTED</option>
+            <option value="CANCELLED">CANCELLED</option>
+          </select>
+
+          <button id="refreshBtn">Refresh</button>
+          <a class="nav-link" href="/dashboard/strategy">Strategy Dashboard</a>
+        </div>
+        <div class="msg" id="statusMsg">loading...</div>
+      </div>
+
+      <div class="grid" id="metrics"></div>
+
+      <div class="panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Order ID</th>
+              <th>Type</th>
+              <th>Status</th>
+              <th>Lot</th>
+              <th>Entry</th>
+              <th>SL/TP</th>
+              <th>PnL</th>
+              <th>Opened</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="ordersBody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel" style="padding:10px; margin-top:14px;">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <strong>Research Query</strong>
+          <label>Min Confidence <input id="btMinConf" type="number" step="0.01" min="0" max="1" value="0.8" /></label>
+          <label>Max Confidence <input id="btMaxConf" type="number" step="0.01" min="0" max="1" value="1" /></label>
+          <button id="btBtn">Backtest</button>
+          <label>Variant A <input id="abA" value="BUY" /></label>
+          <label>Variant B <input id="abB" value="SELL" /></label>
+          <button id="abBtn">A/B Test</button>
+        </div>
+        <pre id="analyticsOut" style="margin-top:10px; white-space:pre-wrap; color:#c7d6ef;"></pre>
+      </div>
+
+      <div class="panel" style="margin-top:14px;">
+        <div style="padding:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; border-bottom:1px solid var(--line);">
+          <strong>Structured Logs</strong>
+          <label>Run ID <input id="logRunId" placeholder="optional" /></label>
+          <label>Stage <input id="logStage" placeholder="api|flow|..." /></label>
+          <label>Severity <input id="logSeverity" placeholder="info|warn|error" /></label>
+          <label>ErrorCode <input id="logErrorCode" placeholder="optional" /></label>
+          <button id="logBtn">Load Logs</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>TS</th>
+              <th>Event</th>
+              <th>RunId</th>
+              <th>Stage</th>
+              <th>Symbol</th>
+              <th>Severity</th>
+              <th>ErrorCode</th>
+              <th>Action</th>
+              <th>Latency</th>
+            </tr>
+          </thead>
+          <tbody id="logsBody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel" style="margin-top:14px; padding:10px;">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <strong>Reliability Control Center</strong>
+          <label for="relWindowSel">Window</label>
+          <select id="relWindowSel">
+            <option value="15">15m</option>
+            <option value="30">30m</option>
+            <option value="60" selected>60m</option>
+            <option value="180">180m</option>
+          </select>
+          <button id="relRefreshBtn">Refresh Reliability</button>
+          <button id="relSendAlertsBtn">Refresh + Send Alerts</button>
+          <button id="relTestAlertsBtn">Trigger Alert Test</button>
+          <button id="relFreezeManualBtn">Freeze Manual</button>
+          <button id="relFreezeAutoBtn">Freeze Auto</button>
+          <button id="relUnfreezeBtn">Unfreeze</button>
+          <button id="relHealthGoodBtn">Health OK</button>
+          <button id="relHealthBadBtn">Health BAD</button>
+        </div>
+        <div class="msg" id="relStatusMsg" style="margin-top:8px;">reliability: idle</div>
+      </div>
+
+      <div class="grid" id="relMetrics"></div>
+
+      <div class="split-grid" style="margin-top:10px;">
+        <div class="panel">
+          <div style="padding:10px; border-bottom:1px solid var(--line);">
+            <h3 class="section-title">Error Rate By Type</h3>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>ErrorCode</th>
+                <th>Count</th>
+                <th>Rate</th>
+              </tr>
+            </thead>
+            <tbody id="relErrorRatesBody"></tbody>
+          </table>
+        </div>
+
+        <div class="panel">
+          <div style="padding:10px; border-bottom:1px solid var(--line);">
+            <h3 class="section-title">Alerts (Warning/Critical)</h3>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Level</th>
+                <th>Metric</th>
+                <th>Message</th>
+                <th>TS</th>
+              </tr>
+            </thead>
+            <tbody id="relAlertsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:10px;">
+        <div style="padding:10px; border-bottom:1px solid var(--line);">
+          <h3 class="section-title">Freeze Events Timeline</h3>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>TS</th>
+              <th>Type</th>
+              <th>Mode</th>
+              <th>Trigger</th>
+              <th>Reason</th>
+              <th>Expires</th>
+            </tr>
+          </thead>
+          <tbody id="relFreezeEventsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <script>
+      const metricsEl = document.getElementById("metrics");
+      const ordersBody = document.getElementById("ordersBody");
+      const statusMsg = document.getElementById("statusMsg");
+      const refreshBtn = document.getElementById("refreshBtn");
+      const rangeSel = document.getElementById("rangeSel");
+      const statusSel = document.getElementById("statusSel");
+      const logsBody = document.getElementById("logsBody");
+      const logBtn = document.getElementById("logBtn");
+      const logRunId = document.getElementById("logRunId");
+      const logStage = document.getElementById("logStage");
+      const logSeverity = document.getElementById("logSeverity");
+      const logErrorCode = document.getElementById("logErrorCode");
+      const btBtn = document.getElementById("btBtn");
+      const abBtn = document.getElementById("abBtn");
+      const btMinConf = document.getElementById("btMinConf");
+      const btMaxConf = document.getElementById("btMaxConf");
+      const abA = document.getElementById("abA");
+      const abB = document.getElementById("abB");
+      const analyticsOut = document.getElementById("analyticsOut");
+      const relWindowSel = document.getElementById("relWindowSel");
+      const relRefreshBtn = document.getElementById("relRefreshBtn");
+      const relSendAlertsBtn = document.getElementById("relSendAlertsBtn");
+      const relTestAlertsBtn = document.getElementById("relTestAlertsBtn");
+      const relFreezeManualBtn = document.getElementById("relFreezeManualBtn");
+      const relFreezeAutoBtn = document.getElementById("relFreezeAutoBtn");
+      const relUnfreezeBtn = document.getElementById("relUnfreezeBtn");
+      const relHealthGoodBtn = document.getElementById("relHealthGoodBtn");
+      const relHealthBadBtn = document.getElementById("relHealthBadBtn");
+      const relStatusMsg = document.getElementById("relStatusMsg");
+      const relMetrics = document.getElementById("relMetrics");
+      const relErrorRatesBody = document.getElementById("relErrorRatesBody");
+      const relAlertsBody = document.getElementById("relAlertsBody");
+      const relFreezeEventsBody = document.getElementById("relFreezeEventsBody");
+
+      async function requestJson(url, options = {}) {
+        const res = await fetch(url, {
+          headers: { "Content-Type": "application/json" },
+          ...options,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || data.reason || `HTTP ${res.status}`);
+        return data;
+      }
+
+      function m(label, value) {
+        return `<div class="card"><div class="k">${label}</div><div class="v">${value}</div></div>`;
+      }
+
+      function renderMetrics(summary, commands) {
+        metricsEl.innerHTML = [
+          m("Total Orders", summary.totalOrders ?? 0),
+          m("Open Orders", summary.openOrders ?? 0),
+          m("Total PnL", Number(summary.totalPnl || 0).toFixed(2)),
+          m("Win Rate", ((summary.winRate || 0) * 100).toFixed(1) + "%"),
+          m("Exposure Lots", Number(summary.exposureLots || 0).toFixed(2)),
+          m("Profit Factor", Number(summary.profitFactor || 0).toFixed(2)),
+          m("Max Drawdown", Number(summary.maxDrawdown || 0).toFixed(2)),
+          m("Pending Cmd", commands.pending ?? 0),
+        ].join("");
+      }
+
+      function renderReliabilityMetrics(panels) {
+        if (!relMetrics) return;
+        const breaker = panels?.breakerState || {};
+        const exec = panels?.executionFailureRate || {};
+        relMetrics.innerHTML = [
+          m("Rel Window (m)", panels?.windowMinutes ?? 0),
+          m("Total Logs", panels?.totalLogs ?? 0),
+          m("Error Rate", ((panels?.summary?.errorRate || 0) * 100).toFixed(2) + "%"),
+          m("Exec Failure", ((exec.rate || 0) * 100).toFixed(2) + "%"),
+          m("Stale Feed Count", panels?.staleFeedCount ?? 0),
+          m("Freeze Events", (panels?.freezeEvents || []).length),
+          m("Low-Conf Reject", (((panels?.orderQuality?.lowConfidenceRejectRate || 0)) * 100).toFixed(2) + "%"),
+          m("Risk Reject", (((panels?.orderQuality?.riskRejectRate || 0)) * 100).toFixed(2) + "%"),
+          m("Breaker Mode", breaker.mode || "-"),
+          m("Freeze Mode", breaker.freezeMode || "-"),
+        ].join("");
+      }
+
+      function actionButtons(order) {
+        const slInputId = `sl_${order.id}`;
+        const btns = [];
+
+        if (order.status === "PENDING") {
+          btns.push(`<button class="action-btn" onclick="approveOrder('${order.id}')">Approve</button>`);
+          btns.push(`<button class="action-btn" onclick="rejectOrder('${order.id}')">Reject</button>`);
+        }
+
+        if (order.status === "FILLED") {
+          btns.push(`<button class="action-btn" onclick="closeOrder('${order.id}')">Close</button>`);
+        }
+
+        if (!["CLOSED", "REJECTED", "CANCELLED"].includes(order.status)) {
+          btns.push(`<input class="sl-input" id="${slInputId}" placeholder="new SL" />`);
+          btns.push(`<button class="action-btn" onclick="updateSl('${order.id}','${slInputId}')">Update SL</button>`);
+        }
+
+        return btns.join("");
+      }
+
+      function renderOrders(orders) {
+        ordersBody.innerHTML = orders
+          .map((order) => {
+            const pnl = Number((order.realizedPnl || 0) + (order.unrealizedPnl || 0)).toFixed(2);
+            const opened = order.openedAt ? new Date(order.openedAt).toLocaleString() : "-";
+            return `
+              <tr>
+                <td>${order.id}</td>
+                <td>${order.type}</td>
+                <td><span class="status ${order.status}">${order.status}</span></td>
+                <td>${order.lot}</td>
+                <td>${order.entryPrice || "-"}</td>
+                <td>${order.sl ?? "-"} / ${order.tp ?? "-"}</td>
+                <td>${pnl}</td>
+                <td>${opened}</td>
+                <td>${actionButtons(order)}</td>
+              </tr>
+            `;
+          })
+          .join("");
+      }
+
+      async function refreshLogs() {
+        if (!logsBody) return;
+        const params = new URLSearchParams({ limit: "200" });
+        if (logRunId && logRunId.value) params.set("runId", logRunId.value.trim());
+        if (logStage && logStage.value) params.set("stage", logStage.value.trim());
+        if (logSeverity && logSeverity.value) params.set("severity", logSeverity.value.trim());
+        if (logErrorCode && logErrorCode.value) params.set("errorCode", logErrorCode.value.trim());
+        const data = await requestJson(`/dashboard/logs?${params.toString()}`);
+        const rows = data.items || [];
+        logsBody.innerHTML = rows.map((x) => `
+          <tr>
+            <td>${x.ts || "-"}</td>
+            <td>${x.event || "-"}</td>
+            <td>${x.runId || "-"}</td>
+            <td>${x.stage || "-"}</td>
+            <td>${x.symbol || "-"}</td>
+            <td>${x.severity || "-"}</td>
+            <td>${x.errorCode || "-"}</td>
+            <td>${x.actionTaken || "-"}</td>
+            <td>${x.latencyMs ?? "-"}</td>
+          </tr>
+        `).join("");
+      }
+
+      function renderReliabilityTables(panels, alerts) {
+        if (relErrorRatesBody) {
+          const errorRows = panels?.errorRateByType || [];
+          relErrorRatesBody.innerHTML = errorRows.length
+            ? errorRows.map((x) => `
+              <tr>
+                <td>${x.errorCode || "-"}</td>
+                <td>${x.count ?? 0}</td>
+                <td>${((Number(x.rate || 0)) * 100).toFixed(2)}%</td>
+              </tr>
+            `).join("")
+            : `<tr><td colspan="3">No error data</td></tr>`;
+        }
+
+        if (relAlertsBody) {
+          const list = alerts || [];
+          relAlertsBody.innerHTML = list.length
+            ? list.map((x) => `
+              <tr>
+                <td><span class="status ${x.level === "critical" ? "REJECTED" : "PENDING"}">${x.level || "-"}</span></td>
+                <td>${x.metric || "-"}</td>
+                <td class="mono">${x.message || "-"}</td>
+                <td>${x.ts || "-"}</td>
+              </tr>
+            `).join("")
+            : `<tr><td colspan="4">No alerts</td></tr>`;
+        }
+
+        if (relFreezeEventsBody) {
+          const list = panels?.freezeEvents || [];
+          relFreezeEventsBody.innerHTML = list.length
+            ? list.map((x) => `
+              <tr>
+                <td>${x.ts || "-"}</td>
+                <td>${x.type || "-"}</td>
+                <td>${x.mode || "-"}</td>
+                <td>${x.trigger || "-"}</td>
+                <td class="mono">${x.reason || "-"}</td>
+                <td>${x.expiresAt || "-"}</td>
+              </tr>
+            `).join("")
+            : `<tr><td colspan="6">No freeze events</td></tr>`;
+        }
+      }
+
+      async function refreshReliability(sendAlerts = false) {
+        if (!relStatusMsg) return;
+        try {
+          relStatusMsg.textContent = "reliability syncing...";
+          const win = relWindowSel ? Number(relWindowSel.value || 60) : 60;
+          const params = new URLSearchParams({
+            windowMinutes: String(win),
+            sendAlerts: sendAlerts ? "true" : "false",
+          });
+          const data = await requestJson(`/reliability/dashboard?${params.toString()}`);
+          renderReliabilityMetrics(data.panels || {});
+          renderReliabilityTables(data.panels || {}, data.alerts || []);
+          const delivered = data.notify?.delivered ?? 0;
+          const suppressed = data.notify?.suppressed ?? 0;
+          relStatusMsg.textContent =
+            `reliability updated ${new Date().toLocaleTimeString()} | alerts=${(data.alerts || []).length}` +
+            (sendAlerts ? ` | delivered=${delivered} suppressed=${suppressed}` : "");
+        } catch (err) {
+          relStatusMsg.textContent = `reliability error: ${err.message}`;
+        }
+      }
+
+      async function setReliabilityHealth(healthy) {
+        const reason = healthy ? "dashboard_health_ok" : "dashboard_health_bad";
+        await requestJson("/reliability/health", {
+          method: "POST",
+          body: JSON.stringify({ healthy, reason }),
+        });
+        await refreshReliability(false);
+      }
+
+      async function freezeReliability(mode) {
+        const reason = prompt("Freeze reason", mode === "auto" ? "dashboard_auto_freeze" : "dashboard_manual_freeze");
+        const ttl = Number(prompt("TTL ms", "60000") || 60000);
+        await requestJson("/reliability/freeze", {
+          method: "POST",
+          body: JSON.stringify({ mode, reason: reason || "dashboard_freeze", ttlMs: Number.isFinite(ttl) ? ttl : 60000 }),
+        });
+        await refreshReliability(false);
+      }
+
+      async function unfreezeReliability() {
+        const reason = prompt("Unfreeze reason", "dashboard_unfreeze");
+        await requestJson("/reliability/unfreeze", {
+          method: "POST",
+          body: JSON.stringify({ reason: reason || "dashboard_unfreeze" }),
+        });
+        await refreshReliability(false);
+      }
+
+      async function triggerReliabilityAlertTest() {
+        const win = relWindowSel ? Number(relWindowSel.value || 60) : 60;
+        const data = await requestJson("/reliability/alerts/test", {
+          method: "POST",
+          body: JSON.stringify({ windowMinutes: win }),
+        });
+        renderReliabilityTables({ freezeEvents: [] }, data.alerts || []);
+        if (relStatusMsg) {
+          relStatusMsg.textContent = `alert test done | alerts=${(data.alerts || []).length} delivered=${data.notify?.delivered ?? 0}`;
+        }
+      }
+
+      async function runBacktest() {
+        const range = rangeSel.value || "day";
+        const minConfidence = btMinConf ? Number(btMinConf.value || 0.8) : 0.8;
+        const maxConfidence = btMaxConf ? Number(btMaxConf.value || 1) : 1;
+        const data = await requestJson(`/dashboard/backtest?range=${encodeURIComponent(range)}&minConfidence=${encodeURIComponent(minConfidence)}&maxConfidence=${encodeURIComponent(maxConfidence)}&onlyClosed=true&limit=1000`);
+        analyticsOut.textContent = JSON.stringify({
+          type: "backtest",
+          query: data.query,
+          sampleSize: data.sampleSize,
+          summary: data.summary,
+        }, null, 2);
+      }
+
+      async function runAbTest() {
+        const range = rangeSel.value || "day";
+        const minConfidence = btMinConf ? Number(btMinConf.value || 0.8) : 0.8;
+        const variantA = abA && abA.value ? abA.value : "BUY";
+        const variantB = abB && abB.value ? abB.value : "SELL";
+        const data = await requestJson(`/dashboard/ab-test?range=${encodeURIComponent(range)}&variantA=${encodeURIComponent(variantA)}&variantB=${encodeURIComponent(variantB)}&minConfidence=${encodeURIComponent(minConfidence)}&limit=1000`);
+        analyticsOut.textContent = JSON.stringify({
+          type: "ab_test",
+          query: data.query,
+          sampleSize: data.sampleSize,
+          result: data.result,
+        }, null, 2);
+      }
+
+      async function refresh() {
+        try {
+          statusMsg.textContent = "syncing...";
+          const range = rangeSel.value || "day";
+          const status = statusSel.value || "ALL";
+          const data = await requestJson(`/dashboard/data?range=${encodeURIComponent(range)}&status=${encodeURIComponent(status)}&limit=300`);
+
+          renderMetrics(data.summary || {}, data.commands || {});
+          renderOrders(data.orders || []);
+          await refreshLogs();
+          await refreshReliability(false);
+          statusMsg.textContent = `updated ${new Date().toLocaleTimeString()} | source=${data.source} | range=${data.range}`;
+        } catch (err) {
+          statusMsg.textContent = `error: ${err.message}`;
+        }
+      }
+
+      async function approveOrder(id) {
+        try {
+          await requestJson(`/order/${id}/approve`, { method: "POST" });
+          await refresh();
+        } catch (err) {
+          alert(err.message);
+        }
+      }
+
+      async function rejectOrder(id) {
+        const reason = prompt("Reject reason", "rejected by dashboard") || "rejected by dashboard";
+        try {
+          await requestJson(`/order/${id}/reject`, {
+            method: "POST",
+            body: JSON.stringify({ reason }),
+          });
+          await refresh();
+        } catch (err) {
+          alert(err.message);
+        }
+      }
+
+      async function closeOrder(id) {
+        const priceRaw = prompt("Close price (optional)", "");
+        const payload = {};
+        if (priceRaw && !Number.isNaN(Number(priceRaw))) payload.price = Number(priceRaw);
+        try {
+          await requestJson(`/order/${id}/close`, {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+          await refresh();
+        } catch (err) {
+          alert(err.message);
+        }
+      }
+
+      async function updateSl(id, inputId) {
+        const v = document.getElementById(inputId).value;
+        if (!v || Number.isNaN(Number(v))) {
+          alert("SL không hợp lệ");
+          return;
+        }
+        try {
+          await requestJson(`/order/${id}/stops`, {
+            method: "PATCH",
+            body: JSON.stringify({ sl: Number(v) }),
+          });
+          await refresh();
+        } catch (err) {
+          alert(err.message);
+        }
+      }
+
+      window.approveOrder = approveOrder;
+      window.rejectOrder = rejectOrder;
+      window.closeOrder = closeOrder;
+      window.updateSl = updateSl;
+
+      refreshBtn.addEventListener("click", refresh);
+      rangeSel.addEventListener("change", refresh);
+      statusSel.addEventListener("change", refresh);
+      if (logBtn) logBtn.addEventListener("click", refreshLogs);
+      if (btBtn) btBtn.addEventListener("click", runBacktest);
+      if (abBtn) abBtn.addEventListener("click", runAbTest);
+      if (relRefreshBtn) relRefreshBtn.addEventListener("click", () => refreshReliability(false));
+      if (relSendAlertsBtn) relSendAlertsBtn.addEventListener("click", () => refreshReliability(true));
+      if (relTestAlertsBtn) relTestAlertsBtn.addEventListener("click", triggerReliabilityAlertTest);
+      if (relFreezeManualBtn) relFreezeManualBtn.addEventListener("click", () => freezeReliability("manual"));
+      if (relFreezeAutoBtn) relFreezeAutoBtn.addEventListener("click", () => freezeReliability("auto"));
+      if (relUnfreezeBtn) relUnfreezeBtn.addEventListener("click", unfreezeReliability);
+      if (relHealthGoodBtn) relHealthGoodBtn.addEventListener("click", () => setReliabilityHealth(true));
+      if (relHealthBadBtn) relHealthBadBtn.addEventListener("click", () => setReliabilityHealth(false));
+      refresh();
+      setInterval(refresh, 5000);
+    </script>
+  </body>
+</html>

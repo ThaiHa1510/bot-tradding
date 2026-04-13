@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Strategy Dashboard</title>
+  <style>
+    :root { --bg:#0c111b; --panel:#131a28; --line:#2a3448; --text:#eaf1ff; --muted:#9fb0ce; --ok:#22c55e; --bad:#ef4444; --warn:#f59e0b; --accent:#38bdf8; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(circle at top,#15213d,#0c111b 45%); color:var(--text); font-family: ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial; }
+    .wrap { max-width:1200px; margin:0 auto; padding:16px; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; }
+    h1,h2 { margin:8px 0 12px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    input,select,textarea,button { background:#0f1522; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; }
+    textarea { min-height:120px; width:100%; font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+    button { cursor:pointer; }
+    button:hover { border-color:var(--accent); }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th,td { border-bottom:1px solid var(--line); padding:8px; text-align:left; }
+    .grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+    .metric { padding:8px; border:1px solid var(--line); border-radius:8px; background:#0f1522; }
+    .k { color:var(--muted); font-size:12px; }
+    .v { font-size:20px; font-weight:700; }
+    .ok { color:var(--ok); }
+    .bad { color:var(--bad); }
+    .chart { width:100%; height:260px; background:#0f1522; border:1px solid var(--line); border-radius:10px; }
+    .mono { font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+    @media (max-width:900px){ .grid{grid-template-columns:repeat(2,minmax(0,1fr));} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Strategy Dashboard</h1>
+
+    <div class="card">
+      <div class="row">
+        <label>Range
+          <select id="range">
+            <option value="day">day</option>
+            <option value="week">week</option>
+            <option value="month">month</option>
+          </select>
+        </label>
+        <button id="btnRefresh">Refresh</button>
+        <button id="btnRuntime">Load Runtime</button>
+        <a href="/dashboard" style="color:var(--accent)">OMS Dashboard</a>
+      </div>
+      <div id="status" class="mono" style="margin-top:8px;color:var(--muted)">ready</div>
+    </div>
+
+    <div class="card">
+      <h2>Strategy Configs</h2>
+      <table>
+        <thead>
+          <tr><th>strategyId</th><th>name</th><th>policy</th><th>active</th><th>updatedAt</th><th>actions</th></tr>
+        </thead>
+        <tbody id="cfgBody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Upsert Strategy Config</h2>
+      <div class="row">
+        <input id="fStrategyId" placeholder="strategyId (e.g. gold_v2)" />
+        <input id="fStrategyName" placeholder="strategyName" />
+        <input id="fPolicyName" placeholder="policyName (e.g. conservative)" />
+        <label><input type="checkbox" id="fActive" checked /> active</label>
+      </div>
+      <textarea id="fPolicyConfig" class="mono">{"minConfidence":0.75,"maxTradesPerDay":4,"maxNotionalSizePerDay":3,"cooldownSeconds":180,"maxOrderSize":0.5,"maxSlippage":0.15,"trailingTriggerMove":1.2,"maxDailyProfitBeforeReview":1200,"initialSlPrice":1.0,"targetPrice":2.0}</textarea>
+      <div class="row">
+        <input id="fNotes" placeholder="notes" style="min-width:320px" />
+        <button id="btnSaveCfg">Save Config</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Strategy Stats</h2>
+      <div id="statMetrics" class="grid"></div>
+      <table>
+        <thead>
+          <tr>
+            <th>strategyId</th><th>total</th><th>closed</th><th>rejected</th><th>winRate</th><th>realized</th><th>unrealized</th><th>totalPnl</th><th>profitFactor</th>
+          </tr>
+        </thead>
+        <tbody id="statBody"></tbody>
+      </table>
+      <h3>PnL Series</h3>
+      <svg id="pnlChart" class="chart" viewBox="0 0 1000 260" preserveAspectRatio="none"></svg>
+    </div>
+
+    <div class="card">
+      <h2>Compare Strategies</h2>
+      <div class="row">
+        <input id="cmpA" placeholder="strategy A" />
+        <input id="cmpB" placeholder="strategy B" />
+        <button id="btnCompare">Compare</button>
+      </div>
+      <pre id="cmpOut" class="mono" style="white-space:pre-wrap"></pre>
+    </div>
+  </div>
+
+  <script>
+    const cfgBody = document.getElementById('cfgBody');
+    const statBody = document.getElementById('statBody');
+    const statMetrics = document.getElementById('statMetrics');
+    const statusEl = document.getElementById('status');
+    const chartEl = document.getElementById('pnlChart');
+
+    async function api(path, options){
+      const res = await fetch(path, {
+        headers: { 'content-type':'application/json' },
+        ...options,
+      });
+      const text = await res.text();
+      let data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { raw:text }; }
+      if (!res.ok) throw new Error(data.error || res.statusText || 'request failed');
+      return data;
+    }
+
+    function m(k,v){ return `<div class="metric"><div class="k">${k}</div><div class="v">${v}</div></div>`; }
+
+    function renderChart(series){
+      if (!chartEl) return;
+      if (!series || !series.length) { chartEl.innerHTML = ''; return; }
+      const data = [...series];
+      const min = Math.min(...data.map(x => Number(x.realizedPnl || 0)), 0);
+      const max = Math.max(...data.map(x => Number(x.realizedPnl || 0)), 0);
+      const range = Math.max(0.0001, max - min);
+      const w = 980; const h = 230;
+      const step = data.length > 1 ? w / (data.length - 1) : w;
+      const points = data.map((x,i)=>{
+        const y = h - ((Number(x.realizedPnl || 0) - min)/range)*h;
+        return `${10 + i*step},${15 + y}`;
+      }).join(' ');
+      chartEl.innerHTML = `
+        <line x1="10" y1="245" x2="990" y2="245" stroke="#2a3448" />
+        <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${points}" />
+      `;
+    }
+
+    function renderConfigs(items){
+      cfgBody.innerHTML = (items || []).map(x => `
+        <tr>
+          <td class="mono">${x.strategyId}</td>
+          <td>${x.strategyName || '-'}</td>
+          <td class="mono">${x.policyName}</td>
+          <td>${x.isActive ? '<span class="ok">true</span>' : '<span class="bad">false</span>'}</td>
+          <td>${x.updatedAt || '-'}</td>
+          <td><button onclick="deactivate('${x.strategyId}')">Deactivate</button></td>
+        </tr>
+      `).join('') || `<tr><td colspan="6">no strategy configs</td></tr>`;
+    }
+
+    function renderStats(stats, series){
+      const total = (stats || []).reduce((s,x)=> s + Number(x.totalOrders || 0), 0);
+      const pnl = (stats || []).reduce((s,x)=> s + Number(x.totalPnl || 0), 0);
+      const rej = (stats || []).reduce((s,x)=> s + Number(x.rejectedOrders || 0), 0);
+      const avgWinRate = (stats || []).length ? (stats.reduce((s,x)=> s + Number(x.winRate || 0),0)/(stats.length)) : 0;
+      statMetrics.innerHTML = [
+        m('Strategies', (stats || []).length),
+        m('Orders', total),
+        m('Total PnL', pnl.toFixed(2)),
+        m('Rejected', rej),
+        m('Avg WinRate', (avgWinRate*100).toFixed(2)+'%'),
+      ].join('');
+
+      statBody.innerHTML = (stats || []).map(x => `
+        <tr>
+          <td class="mono">${x.strategyId}</td>
+          <td>${x.totalOrders}</td>
+          <td>${x.closedOrders}</td>
+          <td>${x.rejectedOrders}</td>
+          <td>${(Number(x.winRate || 0)*100).toFixed(2)}%</td>
+          <td>${Number(x.realizedPnl || 0).toFixed(2)}</td>
+          <td>${Number(x.unrealizedPnl || 0).toFixed(2)}</td>
+          <td class="${Number(x.totalPnl||0)>=0?'ok':'bad'}">${Number(x.totalPnl || 0).toFixed(2)}</td>
+          <td>${Number(x.profitFactor || 0).toFixed(2)}</td>
+        </tr>
+      `).join('') || `<tr><td colspan="9">no stats</td></tr>`;
+
+      renderChart(series || []);
+    }
+
+    async function refresh(){
+      try {
+        const range = document.getElementById('range').value;
+        statusEl.textContent = 'loading...';
+        const [cfg, stats] = await Promise.all([
+          api('/strategy/configs'),
+          api('/strategy/stats?range=' + encodeURIComponent(range)),
+        ]);
+        renderConfigs(cfg.items || []);
+        renderStats(stats.stats || [], stats.pnlSeries || []);
+        statusEl.textContent = `updated ${new Date().toLocaleTimeString()} | source=${stats.source}`;
+      } catch (e) {
+        statusEl.textContent = 'error: ' + e.message;
+      }
+    }
+
+    async function deactivate(strategyId){
+      if (!confirm('Deactivate strategy ' + strategyId + '?')) return;
+      try {
+        await api('/strategy/configs/' + encodeURIComponent(strategyId), { method:'DELETE' });
+        await refresh();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+    window.deactivate = deactivate;
+
+    document.getElementById('btnSaveCfg').onclick = async () => {
+      try {
+        const payload = {
+          strategyId: document.getElementById('fStrategyId').value.trim(),
+          strategyName: document.getElementById('fStrategyName').value.trim(),
+          policyName: document.getElementById('fPolicyName').value.trim(),
+          isActive: document.getElementById('fActive').checked,
+          notes: document.getElementById('fNotes').value.trim(),
+          policyConfig: JSON.parse(document.getElementById('fPolicyConfig').value || '{}'),
+        };
+        await api('/strategy/configs', { method:'POST', body: JSON.stringify(payload) });
+        await refresh();
+      } catch (e) {
+        alert('save failed: ' + e.message);
+      }
+    };
+
+    document.getElementById('btnCompare').onclick = async () => {
+      try {
+        const range = document.getElementById('range').value;
+        const a = document.getElementById('cmpA').value.trim();
+        const b = document.getElementById('cmpB').value.trim();
+        const out = await api('/strategy/compare?range=' + encodeURIComponent(range) + '&a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b));
+        document.getElementById('cmpOut').textContent = JSON.stringify(out, null, 2);
+      } catch (e) {
+        document.getElementById('cmpOut').textContent = 'error: ' + e.message;
+      }
+    };
+
+    document.getElementById('btnRefresh').onclick = refresh;
+    document.getElementById('btnRuntime').onclick = async () => {
+      try {
+        const out = await api('/strategy/runtime');
+        alert(JSON.stringify(out.runtime, null, 2));
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+
+    refresh();
+  </script>
+</body>
+</html>
